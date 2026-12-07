@@ -18,7 +18,9 @@ jobs:
         run: '! grep -rniE "^(co-authored-by|signed-off-by):" patches/'
       - name: Build
         id: build
-        run: echo "image=$(scripts/build.sh | tail -1)" >> "$GITHUB_OUTPUT"
+        run: |
+          scripts/build.sh > image.txt
+          echo "image=$(tail -1 image.txt)" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         run: tests/smoke.sh "${{ steps.build.outputs.image }}"
       - name: Publish
