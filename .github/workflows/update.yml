@@ -1,0 +1,35 @@
+name: update
+on:
+  schedule:
+    - cron: "17 9 * * 6"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+jobs:
+  opencloud:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Propose the newest upstream release
+        run: |
+          rc=0; tag=$(scripts/update.sh) || rc=$?
+          [ -n "$tag" ] || exit "$rc"          # already current, or the script itself failed
+          [ "$rc" = 0 ] || [ "$rc" = 3 ] || exit "$rc"
+          branch=update/opencloud-$tag
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then exit 0; fi
+          note="Every patch still applies. Merge once the build is green."
+          [ "$rc" = 3 ] && note="A patch no longer applies to $tag, so the build fails until it is fixed on this branch. See AGENTS.md."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git add -A
+          git commit -q -m "Move to OpenCloud $tag"
+          git push -q origin "$branch"
+          gh pr create --head "$branch" --title "Move to OpenCloud $tag" \
+            --body "Upstream released [$tag](https://github.com/opencloud-eu/opencloud/releases/tag/$tag). $note"
+          # A pull request opened by a workflow does not start other workflows, so start the build here.
+          gh workflow run build.yml --ref "$branch"
