@@ -1,0 +1,642 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ian Hyzy <3400872+ianhyzy@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:05:42 -0600
+Subject: [PATCH] feat(collaboration): send editor settings to EuroOffice as
+ docs_api_config
+
+EuroOffice and OnlyOffice accept a "docs_api_config" form parameter on
+their WOPI editor page and merge it into the editor configuration, but
+OpenCloud never sends one, so admins can't set the editor's options
+(compact header, rulers, units, logo, feedback and help buttons, ...).
+
+Add COLLABORATION_WOPI_DOCS_API_CONFIG_FILE, a JSON file read at
+startup with an "all" object and optional objects named after the
+editors in the WOPI discovery (Word, Excel, PowerPoint, Pdf), merged
+over "all". When the product is OnlyOffice, OpenInApp adds the result
+for the file's editor as the docs_api_config form parameter. To know
+the editor, the discovery parser now also keeps each extension's app
+name.
+
+Patch-Status: not sent
+Upstream: none yet
+Reason: lets admins set Euro-Office editor options (rulers, units, toolbar, logo) from OpenCloud
+Remove-When: upstream ships an equivalent setting
+Test: go test ./services/collaboration/pkg/helpers/... ./services/collaboration/pkg/service/...
+Assisted-by: ClaudeCode:claude-opus-5-5
+---
+ services/collaboration/README.md              | 10 ++
+ services/collaboration/pkg/command/server.go  |  6 +-
+ services/collaboration/pkg/config/wopi.go     |  2 +
+ .../collaboration/pkg/helpers/discovery.go    | 52 +++++++---
+ .../pkg/helpers/discovery_internal_test.go    | 34 +++++++
+ .../pkg/helpers/discovery_test.go             |  8 +-
+ .../pkg/helpers/docsapiconfig.go              | 72 ++++++++++++++
+ .../pkg/helpers/docsapiconfig_test.go         | 78 +++++++++++++++
+ .../pkg/service/grpc/v0/service.go            | 38 ++++++--
+ .../pkg/service/grpc/v0/service_test.go       | 95 +++++++++++++++++++
+ 10 files changed, 366 insertions(+), 29 deletions(-)
+ create mode 100644 services/collaboration/pkg/helpers/discovery_internal_test.go
+ create mode 100644 services/collaboration/pkg/helpers/docsapiconfig.go
+ create mode 100644 services/collaboration/pkg/helpers/docsapiconfig_test.go
+
+diff --git a/services/collaboration/README.md b/services/collaboration/README.md
+index b5a659d32..19598561b 100644
+--- a/services/collaboration/README.md
++++ b/services/collaboration/README.md
+@@ -57,6 +57,16 @@ There are a few variables that you need to set:
+   The webUI offers no editor of this app for them and opening such a file with it fails.\
+   For example: `COLLABORATION_WOPI_DISABLED_EXTENSIONS=docx,xlsx,pptx`.
+ 
++* `COLLABORATION_WOPI_DOCS_API_CONFIG_FILE`:\
++  Path to a JSON file with settings for the EuroOffice and OnlyOffice editors, which they apply over WOPI as `docs_api_config`: for example a compact header, hidden rulers or the units. The `all` object applies to every editor; an object named after an editor in the WOPI discovery (`Word`, `Excel`, `PowerPoint`, `Pdf`) is merged over it for that editor. Values the editor computes from the file, such as the permissions, always win. The file is read at startup.\
++  For example:
++  ```json
++  {
++    "all": {"editorConfig": {"customization": {"compactHeader": true, "feedback": false}}},
++    "Word": {"editorConfig": {"customization": {"hideRulers": true, "unit": "inch"}}}
++  }
++  ```
++
+ The application can be customized further by changing the `COLLABORATION_APP_*` options to better describe the application.
+ 
+ ## Client Address
+diff --git a/services/collaboration/pkg/command/server.go b/services/collaboration/pkg/command/server.go
+index b2518d4cd..66501f8c3 100644
+--- a/services/collaboration/pkg/command/server.go
++++ b/services/collaboration/pkg/command/server.go
+@@ -83,13 +83,15 @@ func Server(cfg *config.Config) *cobra.Command {
+ 			go func() {
+ 				for ; true; <-ticker.C {
+ 					// fetch and store the app URLs
+-					v, err := helpers.GetAppURLs(cfg, logger)
++					v, names, err := helpers.GetAppURLs(cfg, logger)
+ 					if err != nil {
+ 						logger.Warn().Err(err).Msg("Failed to get app URLs")
+-						// empty map to clear previous URLs
++						// empty maps to clear previous URLs and app names
+ 						v = make(map[string]map[string]string)
++						names = make(map[string]string)
+ 					}
+ 					appURLs.Store(v)
++					appURLs.StoreAppNames(names)
+ 
+ 					// register the app provider
+ 					if err := helpers.RegisterAppProvider(ctx, cfg, logger, gatewaySelector, appURLs); err != nil {
+diff --git a/services/collaboration/pkg/config/wopi.go b/services/collaboration/pkg/config/wopi.go
+index 731c16c9e..328e39389 100644
+--- a/services/collaboration/pkg/config/wopi.go
++++ b/services/collaboration/pkg/config/wopi.go
+@@ -12,4 +12,6 @@ type Wopi struct {
+ 	EnableMobile bool `yaml:"enable_mobile" env:"COLLABORATION_WOPI_ENABLE_MOBILE" desc:"Enable the mobile web view of the office web frontend. This feature applies to EuroOffice, where the product edition decides whether it covers editing as well." introductionVersion:"8.1.0"`
+ 
+ 	DisabledExtensions []string `yaml:"disabled_extensions" env:"COLLABORATION_WOPI_DISABLED_EXTENSIONS" desc:"A comma separated list of file extensions the office web frontend must not offer, for example 'docx,xlsx'. Extensions are matched case-insensitively, with or without the leading dot." introductionVersion:"8.1.0"`
++
++	DocsAPIConfigFile string `yaml:"docs_api_config_file" env:"COLLABORATION_WOPI_DOCS_API_CONFIG_FILE" desc:"Path to a JSON file with settings for the EuroOffice and OnlyOffice editors, such as a compact header or hidden rulers. The file has an 'all' object for every editor and optional objects named after the editors in the WOPI discovery, such as 'Word', 'Excel', 'PowerPoint' and 'Pdf', which are merged over 'all'. The result is sent to the editor as 'docs_api_config' when a document opens. The file is read at startup; if it can't be read or isn't valid JSON, the service doesn't start. Leave empty to send no settings. Only applies to EuroOffice and OnlyOffice." introductionVersion:"%%NEXT%%"`
+ }
+diff --git a/services/collaboration/pkg/helpers/discovery.go b/services/collaboration/pkg/helpers/discovery.go
+index b5adc2912..e2e9e8bc2 100644
+--- a/services/collaboration/pkg/helpers/discovery.go
++++ b/services/collaboration/pkg/helpers/discovery.go
+@@ -18,15 +18,33 @@ import (
+ // AppURLs holds the app urls fetched from the WOPI app discovery endpoint
+ // It is a type safe wrapper around an atomic pointer to a map
+ type AppURLs struct {
+-	urls atomic.Pointer[map[string]map[string]string]
++	urls  atomic.Pointer[map[string]map[string]string]
++	names atomic.Pointer[map[string]string]
+ }
+ 
+ func NewAppURLs() *AppURLs {
+ 	a := &AppURLs{}
+ 	a.urls.Store(&map[string]map[string]string{})
++	a.names.Store(&map[string]string{})
+ 	return a
+ }
+ 
++// StoreAppNames stores the name of the discovery app, such as "Word" or
++// "Excel", for each file extension.
++func (a *AppURLs) StoreAppNames(names map[string]string) {
++	a.names.Store(&names)
++}
++
++// GetAppNameFor returns the name of the discovery app that handles the file
++// extension, matched without case, or an empty string if there is none.
++func (a *AppURLs) GetAppNameFor(fileExt string) string {
++	names := a.names.Load()
++	if names == nil {
++		return ""
++	}
++	return (*names)[strings.ToLower(fileExt)]
++}
++
+ func (a *AppURLs) Store(urls map[string]map[string]string) {
+ 	a.urls.Store(&urls)
+ }
+@@ -80,8 +98,9 @@ func (a *AppURLs) GetAppURLFor(action, fileExt string) string {
+ 
+ // GetAppURLs gets the edit and view urls for different file types from the
+ // target WOPI app (onlyoffice, collabora, etc) via their "/hosting/discovery"
+-// endpoint.
+-func GetAppURLs(cfg *config.Config, logger log.Logger) (map[string]map[string]string, error) {
++// endpoint, along with the name of the discovery app that handles each file
++// extension.
++func GetAppURLs(cfg *config.Config, logger log.Logger) (map[string]map[string]string, map[string]string, error) {
+ 	wopiAppUrl := cfg.App.Addr + "/hosting/discovery"
+ 
+ 	httpClient := http.Client{
+@@ -95,7 +114,7 @@ func GetAppURLs(cfg *config.Config, logger log.Logger) (map[string]map[string]st
+ 
+ 	httpResp, err := httpClient.Get(wopiAppUrl)
+ 	if err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+ 
+ 	defer httpResp.Body.Close()
+@@ -105,28 +124,28 @@ func GetAppURLs(cfg *config.Config, logger log.Logger) (map[string]map[string]st
+ 			Str("WopiAppUrl", wopiAppUrl).
+ 			Int("HttpCode", httpResp.StatusCode).
+ 			Msg("WopiDiscovery: wopi app url failed with unexpected code")
+-		return nil, errors.New("status code was not 200")
++		return nil, nil, errors.New("status code was not 200")
+ 	}
+ 
+-	var appURLs map[string]map[string]string
+-
+-	appURLs, err = parseWopiDiscovery(httpResp.Body, cfg.Wopi.DisabledExtensions)
++	appURLs, appNames, err := parseWopiDiscovery(httpResp.Body, cfg.Wopi.DisabledExtensions)
+ 	if err != nil {
+ 		logger.Error().
+ 			Err(err).
+ 			Str("WopiAppUrl", wopiAppUrl).
+ 			Msg("WopiDiscovery: failed to parse wopi discovery response")
+-		return nil, errors.Wrap(err, "error parsing wopi discovery response")
++		return nil, nil, errors.Wrap(err, "error parsing wopi discovery response")
+ 	}
+ 
+ 	// We won't log anything if successful
+-	return appURLs, nil
++	return appURLs, appNames, nil
+ }
+ 
+ // parseWopiDiscovery parses the response of the "/hosting/discovery" endpoint.
+-// Extensions listed in disabledExtensions are left out.
+-func parseWopiDiscovery(body io.Reader, disabledExtensions []string) (map[string]map[string]string, error) {
++// Extensions listed in disabledExtensions are left out. Besides the app urls,
++// it returns the name of the first discovery app that handles each extension.
++func parseWopiDiscovery(body io.Reader, disabledExtensions []string) (map[string]map[string]string, map[string]string, error) {
+ 	appURLs := make(map[string]map[string]string)
++	appNames := make(map[string]string)
+ 
+ 	disabled := make(map[string]struct{}, len(disabledExtensions))
+ 	for _, ext := range disabledExtensions {
+@@ -135,7 +154,7 @@ func parseWopiDiscovery(body io.Reader, disabledExtensions []string) (map[string
+ 
+ 	doc := etree.NewDocument()
+ 	if _, err := doc.ReadFrom(body); err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+ 	root := doc.SelectElement("wopi-discovery")
+ 
+@@ -177,10 +196,15 @@ func parseWopiDiscovery(body io.Reader, disabledExtensions []string) (map[string
+ 						}
+ 						// the extensions are stored in lower case, GetAppURLFor looks them up that way
+ 						appURLs[access]["."+strings.ToLower(ext)] = u.String()
++						// the first app wins: EuroOffice and OnlyOffice list their editors (Word,
++						// Excel, ...) before the apps named after mime types
++						if _, ok := appNames["."+strings.ToLower(ext)]; !ok {
++							appNames["."+strings.ToLower(ext)] = app.SelectAttrValue("name", "")
++						}
+ 					}
+ 				}
+ 			}
+ 		}
+ 	}
+-	return appURLs, nil
++	return appURLs, appNames, nil
+ }
+diff --git a/services/collaboration/pkg/helpers/discovery_internal_test.go b/services/collaboration/pkg/helpers/discovery_internal_test.go
+new file mode 100644
+index 000000000..370f4f061
+--- /dev/null
++++ b/services/collaboration/pkg/helpers/discovery_internal_test.go
+@@ -0,0 +1,34 @@
++package helpers
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestParseWopiDiscoveryAppNames(t *testing.T) {
++	discovery := `<?xml version="1.0" encoding="utf-8"?>
++<wopi-discovery><net-zone name="external-http">
++	<app name="Word">
++		<action name="edit" ext="docx" urlsrc="https://office.test/hosting/wopi/word/edit?"/>
++		<action name="view" ext="DOC" urlsrc="https://office.test/hosting/wopi/word/view?"/>
++	</app>
++	<app name="Excel"><action name="edit" ext="xlsx" urlsrc="https://office.test/hosting/wopi/cell/edit?"/></app>
++	<app name="application/vnd.openxmlformats-officedocument.wordprocessingml.document">
++		<action name="edit" ext="docx" urlsrc="https://office.test/hosting/wopi/word/edit?"/>
++	</app>
++</net-zone></wopi-discovery>`
++
++	_, names, err := parseWopiDiscovery(strings.NewReader(discovery), []string{"xlsx"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	want := map[string]string{".docx": "Word", ".doc": "Word"}
++	if len(names) != len(want) {
++		t.Fatalf("got %v, want %v", names, want)
++	}
++	for ext, name := range want {
++		if names[ext] != name {
++			t.Errorf("names[%q] = %q, want %q", ext, names[ext], name)
++		}
++	}
++}
+diff --git a/services/collaboration/pkg/helpers/discovery_test.go b/services/collaboration/pkg/helpers/discovery_test.go
+index 7fa5065b8..568d93564 100644
+--- a/services/collaboration/pkg/helpers/discovery_test.go
++++ b/services/collaboration/pkg/helpers/discovery_test.go
+@@ -346,7 +346,7 @@ var _ = Describe("Discovery", func() {
+ 			}
+ 			logger := log.NopLogger()
+ 
+-			appUrls, err := helpers.GetAppURLs(cfg, logger)
++			appUrls, _, err := helpers.GetAppURLs(cfg, logger)
+ 
+ 			expectedAppUrls := map[string]map[string]string{
+ 				"view": map[string]string{
+@@ -379,7 +379,7 @@ var _ = Describe("Discovery", func() {
+ 			}
+ 			logger := log.NopLogger()
+ 
+-			appUrls, err := helpers.GetAppURLs(cfg, logger)
++			appUrls, _, err := helpers.GetAppURLs(cfg, logger)
+ 
+ 			expectedAppUrls := map[string]map[string]string{
+ 				"view": {
+@@ -401,7 +401,7 @@ var _ = Describe("Discovery", func() {
+ 			}
+ 			logger := log.NopLogger()
+ 
+-			appUrls, err := helpers.GetAppURLs(cfg, logger)
++			appUrls, _, err := helpers.GetAppURLs(cfg, logger)
+ 			Expect(err).To(HaveOccurred())
+ 			Expect(appUrls).To(BeNil())
+ 		})
+@@ -415,7 +415,7 @@ var _ = Describe("Discovery", func() {
+ 			}
+ 			logger := log.NopLogger()
+ 
+-			appUrls, err := helpers.GetAppURLs(cfg, logger)
++			appUrls, _, err := helpers.GetAppURLs(cfg, logger)
+ 			Expect(err).To(HaveOccurred())
+ 			Expect(appUrls).To(BeNil())
+ 		})
+diff --git a/services/collaboration/pkg/helpers/docsapiconfig.go b/services/collaboration/pkg/helpers/docsapiconfig.go
+new file mode 100644
+index 000000000..750a39265
+--- /dev/null
++++ b/services/collaboration/pkg/helpers/docsapiconfig.go
+@@ -0,0 +1,72 @@
++package helpers
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++)
++
++// docsAPIConfigAll is the key of the settings that apply to every editor.
++const docsAPIConfigAll = "all"
++
++// DocsAPIConfig holds editor settings for EuroOffice and OnlyOffice, read from
++// the file in COLLABORATION_WOPI_DOCS_API_CONFIG_FILE. The "all" object applies
++// to every editor, and an object named after a discovery app, such as "Word",
++// is merged over it for that editor. The editor applies the result through its
++// "docs_api_config" form parameter.
++type DocsAPIConfig map[string]map[string]any
++
++// LoadDocsAPIConfig reads and checks the editor settings file. An empty path
++// returns no settings.
++func LoadDocsAPIConfig(path string) (DocsAPIConfig, error) {
++	if path == "" {
++		return nil, nil
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return nil, fmt.Errorf("reading the docs_api_config file: %w", err)
++	}
++	var cfg DocsAPIConfig
++	if err := json.Unmarshal(data, &cfg); err != nil {
++		return nil, fmt.Errorf("parsing the docs_api_config file %s: it must be a JSON object of objects: %w", path, err)
++	}
++	return cfg, nil
++}
++
++// For returns the settings for the named discovery app as JSON, with that
++// app's object merged over "all", or an empty string if there are none.
++func (c DocsAPIConfig) For(appName string) (string, error) {
++	merged := mergeJSONObjects(nil, c[docsAPIConfigAll])
++	if appName != docsAPIConfigAll {
++		merged = mergeJSONObjects(merged, c[appName])
++	}
++	if len(merged) == 0 {
++		return "", nil
++	}
++	b, err := json.Marshal(merged)
++	if err != nil {
++		return "", err
++	}
++	return string(b), nil
++}
++
++// mergeJSONObjects returns a copy of dst with src merged into it. Nested
++// objects are merged key by key; any other value in src replaces the one in dst.
++func mergeJSONObjects(dst, src map[string]any) map[string]any {
++	out := make(map[string]any, len(dst)+len(src))
++	for k, v := range dst {
++		out[k] = v
++	}
++	for k, v := range src {
++		srcObj, srcIsObj := v.(map[string]any)
++		dstObj, dstIsObj := out[k].(map[string]any)
++		if srcIsObj && dstIsObj {
++			out[k] = mergeJSONObjects(dstObj, srcObj)
++		} else if srcIsObj {
++			out[k] = mergeJSONObjects(nil, srcObj)
++		} else {
++			out[k] = v
++		}
++	}
++	return out
++}
+diff --git a/services/collaboration/pkg/helpers/docsapiconfig_test.go b/services/collaboration/pkg/helpers/docsapiconfig_test.go
+new file mode 100644
+index 000000000..1f2053024
+--- /dev/null
++++ b/services/collaboration/pkg/helpers/docsapiconfig_test.go
+@@ -0,0 +1,78 @@
++package helpers_test
++
++import (
++	"encoding/json"
++	"os"
++	"path/filepath"
++
++	. "github.com/onsi/ginkgo/v2"
++	. "github.com/onsi/gomega"
++
++	"github.com/opencloud-eu/opencloud/services/collaboration/pkg/helpers"
++)
++
++var _ = Describe("DocsAPIConfig", func() {
++	writeFile := func(content string) string {
++		p := filepath.Join(GinkgoT().TempDir(), "docs_api_config.json")
++		Expect(os.WriteFile(p, []byte(content), 0o600)).To(Succeed())
++		return p
++	}
++	decode := func(s string) map[string]any {
++		var m map[string]any
++		Expect(json.Unmarshal([]byte(s), &m)).To(Succeed())
++		return m
++	}
++
++	It("returns no settings for an empty path", func() {
++		cfg, err := helpers.LoadDocsAPIConfig("")
++		Expect(err).NotTo(HaveOccurred())
++		Expect(cfg).To(BeNil())
++	})
++
++	It("fails for a missing file", func() {
++		_, err := helpers.LoadDocsAPIConfig(filepath.Join(GinkgoT().TempDir(), "missing.json"))
++		Expect(err).To(HaveOccurred())
++	})
++
++	It("fails for a file that isn't a JSON object of objects", func() {
++		_, err := helpers.LoadDocsAPIConfig(writeFile(`{"all": true}`))
++		Expect(err).To(HaveOccurred())
++	})
++
++	It("merges the editor's object over all", func() {
++		cfg, err := helpers.LoadDocsAPIConfig(writeFile(`{
++			"all":  {"editorConfig": {"customization": {"compactHeader": true, "feedback": false, "zoom": 100}}},
++			"Word": {"editorConfig": {"customization": {"hideRulers": true, "zoom": 120}}}
++		}`))
++		Expect(err).NotTo(HaveOccurred())
++
++		word, err := cfg.For("Word")
++		Expect(err).NotTo(HaveOccurred())
++		Expect(decode(word)).To(Equal(map[string]any{
++			"editorConfig": map[string]any{"customization": map[string]any{
++				"compactHeader": true, "feedback": false, "hideRulers": true, "zoom": float64(120),
++			}},
++		}))
++
++		excel, err := cfg.For("Excel")
++		Expect(err).NotTo(HaveOccurred())
++		Expect(decode(excel)).To(Equal(map[string]any{
++			"editorConfig": map[string]any{"customization": map[string]any{
++				"compactHeader": true, "feedback": false, "zoom": float64(100),
++			}},
++		}))
++
++		// the merge must not change the stored settings
++		again, err := cfg.For("Excel")
++		Expect(err).NotTo(HaveOccurred())
++		Expect(again).To(Equal(excel))
++	})
++
++	It("returns an empty string when nothing applies", func() {
++		cfg, err := helpers.LoadDocsAPIConfig(writeFile(`{"Word": {"editorConfig": {"customization": {"hideRulers": true}}}}`))
++		Expect(err).NotTo(HaveOccurred())
++		excel, err := cfg.For("Excel")
++		Expect(err).NotTo(HaveOccurred())
++		Expect(excel).To(BeEmpty())
++	})
++})
+diff --git a/services/collaboration/pkg/service/grpc/v0/service.go b/services/collaboration/pkg/service/grpc/v0/service.go
+index 34e1683f6..9f52e124d 100644
+--- a/services/collaboration/pkg/service/grpc/v0/service.go
++++ b/services/collaboration/pkg/service/grpc/v0/service.go
+@@ -46,9 +46,15 @@ func NewHandler(opts ...Option) (*Service, func(), error) {
+ 		return nil, teardown, errors.New("AppURLs option is required")
+ 	}
+ 
++	docsAPIConfig, err := helpers.LoadDocsAPIConfig(options.Config.Wopi.DocsAPIConfigFile)
++	if err != nil {
++		return nil, teardown, err
++	}
++
+ 	return &Service{
+ 		id:              options.Config.GRPC.Namespace + "." + options.Config.Service.Name,
+ 		appURLs:         options.AppURLs,
++		docsAPIConfig:   docsAPIConfig,
+ 		logger:          options.Logger,
+ 		config:          options.Config,
+ 		gatewaySelector: gatewaySelector,
+@@ -60,6 +66,7 @@ func NewHandler(opts ...Option) (*Service, func(), error) {
+ type Service struct {
+ 	id              string
+ 	appURLs         *helpers.AppURLs
++	docsAPIConfig   helpers.DocsAPIConfig
+ 	logger          log.Logger
+ 	config          *config.Config
+ 	gatewaySelector pool.Selectable[gatewayv1beta1.GatewayAPIClient]
+@@ -159,20 +166,33 @@ func (s *Service) OpenInApp(
+ 		}, err
+ 	}
+ 
++	formParameters := map[string]string{
++		// these parameters will be passed to the web server by the app provider application
++		"access_token": accessToken,
++		// milliseconds since Jan 1, 1970 UTC as required in https://docs.microsoft.com/en-us/microsoft-365/cloud-storage-partner-program/rest/concepts#access_token_ttl
++		//"access_token_ttl": strconv.FormatInt(claims.ExpiresAt.UnixMilli(), 10),
++		"access_token_ttl": strconv.FormatInt(accessExpiration, 10),
++	}
++
++	// EuroOffice and OnlyOffice merge "docs_api_config" into the editor configuration;
++	// the values they compute from CheckFileInfo, such as the permissions, still win
++	if s.docsAPIConfig != nil && strings.ToLower(s.config.App.Product) == "onlyoffice" {
++		docsAPIConfig, err := s.docsAPIConfig.For(s.appURLs.GetAppNameFor(fileExt))
++		if err != nil {
++			logger.Error().Err(err).Msg("OpenInApp: error encoding docs_api_config")
++		} else if docsAPIConfig != "" {
++			formParameters["docs_api_config"] = docsAPIConfig
++		}
++	}
++
+ 	logger.Debug().Msg("OpenInApp: success")
+ 
+ 	return &appproviderv1beta1.OpenInAppResponse{
+ 		Status: &rpcv1beta1.Status{Code: rpcv1beta1.Code_CODE_OK},
+ 		AppUrl: &appproviderv1beta1.OpenInAppURL{
+-			AppUrl: appURL,
+-			Method: "POST",
+-			FormParameters: map[string]string{
+-				// these parameters will be passed to the web server by the app provider application
+-				"access_token": accessToken,
+-				// milliseconds since Jan 1, 1970 UTC as required in https://docs.microsoft.com/en-us/microsoft-365/cloud-storage-partner-program/rest/concepts#access_token_ttl
+-				//"access_token_ttl": strconv.FormatInt(claims.ExpiresAt.UnixMilli(), 10),
+-				"access_token_ttl": strconv.FormatInt(accessExpiration, 10),
+-			},
++			AppUrl:         appURL,
++			Method:         "POST",
++			FormParameters: formParameters,
+ 		},
+ 	}, nil
+ }
+diff --git a/services/collaboration/pkg/service/grpc/v0/service_test.go b/services/collaboration/pkg/service/grpc/v0/service_test.go
+index 105841db7..e0de50aeb 100644
+--- a/services/collaboration/pkg/service/grpc/v0/service_test.go
++++ b/services/collaboration/pkg/service/grpc/v0/service_test.go
+@@ -2,7 +2,10 @@ package service_test
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"net/url"
++	"os"
++	"path/filepath"
+ 	"strconv"
+ 	"time"
+ 
+@@ -446,3 +449,95 @@ var _ = Describe("Discovery", func() {
+ 		})
+ 	})
+ })
++
++var _ = Describe("OpenInApp with docs_api_config", func() {
++	var (
++		cfg           *config.Config
++		gatewayClient *cs3mocks.GatewayAPIClient
++		appURLs       *helpers.AppURLs
++		myself        *userv1beta1.User
++	)
++
++	newHandler := func(settings string) (*service.Service, error) {
++		settingsFile := filepath.Join(GinkgoT().TempDir(), "docs_api_config.json")
++		Expect(os.WriteFile(settingsFile, []byte(settings), 0o600)).To(Succeed())
++		cfg.Wopi.DocsAPIConfigFile = settingsFile
++
++		gatewaySelector := mocks.NewSelectable[gatewayv1beta1.GatewayAPIClient](GinkgoT())
++		gatewaySelector.On("Next").Return(gatewayClient, nil).Maybe()
++		srv, _, err := service.NewHandler(
++			service.Logger(log.NopLogger()),
++			service.Config(cfg),
++			service.AppURLs(appURLs),
++			service.GatewaySelector(gatewaySelector),
++		)
++		return srv, err
++	}
++
++	openDocx := func(srv *service.Service) *appproviderv1beta1.OpenInAppResponse {
++		ctx := context.Background()
++		gatewayClient.On("WhoAmI", mock.Anything, mock.Anything).Times(1).Return(&gatewayv1beta1.WhoAmIResponse{
++			Status: status.NewOK(ctx),
++			User:   myself,
++		}, nil)
++		resp, err := srv.OpenInApp(ctx, &appproviderv1beta1.OpenInAppRequest{
++			ResourceInfo: &providerv1beta1.ResourceInfo{
++				Id:   &providerv1beta1.ResourceId{StorageId: "myStorage", OpaqueId: "storageOpaque001", SpaceId: "SpaceA"},
++				Path: "/path/to/file.docx",
++			},
++			ViewMode:    appproviderv1beta1.ViewMode_VIEW_MODE_READ_WRITE,
++			AccessToken: MintToken(myself, cfg.TokenManager.JWTSecret, time.Now()),
++		})
++		Expect(err).To(Succeed())
++		Expect(resp.GetStatus().GetCode()).To(Equal(rpcv1beta1.Code_CODE_OK))
++		return resp
++	}
++
++	const settings = `{
++		"all":  {"editorConfig": {"customization": {"compactHeader": true}}},
++		"Word": {"editorConfig": {"customization": {"hideRulers": true}}},
++		"Excel": {"editorConfig": {"customization": {"zoom": 80}}}
++	}`
++
++	BeforeEach(func() {
++		cfg = &config.Config{TokenManager: &config.TokenManager{JWTSecret: "jwtSecret"}}
++		cfg.Wopi.WopiSrc = "https://wopi.opencloud.test"
++		cfg.Wopi.Secret = "my_supa_secret"
++		gatewayClient = &cs3mocks.GatewayAPIClient{}
++		myself = &userv1beta1.User{
++			Id:       &userv1beta1.UserId{Idp: "myIdp", OpaqueId: "opaque001", Type: userv1beta1.UserType_USER_TYPE_PRIMARY},
++			Username: "username",
++		}
++		appURLs = helpers.NewAppURLs()
++		appURLs.Store(map[string]map[string]string{
++			"edit": {".docx": "https://cloud.opencloud.test/hosting/wopi/word/edit"},
++		})
++		appURLs.StoreAppNames(map[string]string{".docx": "Word", ".xlsx": "Excel"})
++	})
++
++	It("sends the editor's settings merged over all to EuroOffice", func() {
++		cfg.App.Product = "OnlyOffice"
++		srv, err := newHandler(settings)
++		Expect(err).NotTo(HaveOccurred())
++
++		var sent map[string]any
++		Expect(json.Unmarshal([]byte(openDocx(srv).GetAppUrl().GetFormParameters()["docs_api_config"]), &sent)).To(Succeed())
++		Expect(sent).To(Equal(map[string]any{
++			"editorConfig": map[string]any{"customization": map[string]any{"compactHeader": true, "hideRulers": true}},
++		}))
++	})
++
++	It("sends nothing to other products", func() {
++		cfg.App.Product = "Collabora"
++		srv, err := newHandler(settings)
++		Expect(err).NotTo(HaveOccurred())
++
++		Expect(openDocx(srv).GetAppUrl().GetFormParameters()).NotTo(HaveKey("docs_api_config"))
++	})
++
++	It("doesn't start with a settings file that isn't valid JSON", func() {
++		cfg.App.Product = "OnlyOffice"
++		_, err := newHandler(`{"all": `)
++		Expect(err).To(HaveOccurred())
++	})
++})
