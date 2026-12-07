@@ -33,6 +33,21 @@ Status is one of `not sent`, `sent`, `merged` (deleted at the next release) or `
 
 Production only pulls published images. Moving production to a new image is a manual step.
 
+## Promoting to production
+
+A person gives the go-ahead for each promotion. Then:
+
+```
+CIAB_PROD_SSH=root@<server> scripts/promote.sh ghcr.io/socialismtools/opencloud:<tag>
+```
+
+It pulls the image, stops OpenCloud, copies its data and config volumes to `/srv/backups` on the server,
+switches the image, and checks that the service and the editor come back. If the check fails it puts the
+old image and the copied data back. `--rehearse-rollback` fails the check on purpose.
+
+OpenCloud keeps file metadata in extended attributes, so its data is only ever copied with `cp -a`.
+A plain `tar` drops them and the result is unreadable.
+
 ## Rules for patches
 
 - Keep the difference from upstream as small as it can be. Prefer a setting, a web app or a plugin
