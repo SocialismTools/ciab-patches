@@ -13,6 +13,7 @@ docker run -d --name ciab-smoke -p 9200:9200 \
   --entrypoint /bin/sh "$image" -c 'opencloud init --insecure true >/dev/null && exec opencloud server' >/dev/null
 trap 'docker logs --tail 30 ciab-smoke; docker rm -f ciab-smoke >/dev/null' EXIT
 curl -ksSf --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null https://localhost:9200/
-curl -ksSf https://localhost:9200/.well-known/openid-configuration | grep -q issuer
+# the sign-in service registers a moment after the front page starts answering
+curl -ksSf --retry 30 --retry-delay 2 --retry-all-errors https://localhost:9200/.well-known/openid-configuration | grep -q issuer
 trap 'docker rm -f ciab-smoke >/dev/null' EXIT
 echo "smoke: ok"
