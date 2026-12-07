@@ -3,7 +3,10 @@
 #   tests/smoke.sh <image>
 set -euo pipefail
 image=$1
-docker run --rm "$image" version | tee /dev/stderr | grep -q '+fork\.'
+# `version` also lists running services and exits non-zero when none are up; only the first lines matter.
+version=$(docker run --rm "$image" version 2>&1 || true)
+echo "$version" | head -3
+echo "$version" | grep -q '^Version: .*+fork\.'
 docker rm -f ciab-smoke >/dev/null 2>&1 || true
 docker run -d --name ciab-smoke -p 9200:9200 \
   -e OC_INSECURE=true -e OC_URL=https://localhost:9200 -e PROXY_HTTP_ADDR=0.0.0.0:9200 \
