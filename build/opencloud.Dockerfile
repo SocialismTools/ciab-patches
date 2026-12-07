@@ -8,8 +8,8 @@ FROM ${NODE_IMAGE} AS generate
 COPY . /opencloud
 WORKDIR /opencloud
 # The context has no .git (upstream's .dockerignore), but the web assets step runs `git clean`,
-# which must see the source as tracked files.
-RUN git init -q . && git add -A && make node-generate-prod
+# which must see the source as tracked files, including ones upstream force-adds past .gitignore.
+RUN git init -q . && git add -Af . && make node-generate-prod
 
 FROM ${GO_IMAGE} AS build
 ARG VERSION
