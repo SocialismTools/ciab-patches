@@ -1,0 +1,45 @@
+# Local settings for the OpenCloud service. Upstream's repo in /srv/opencloud stays untouched;
+# this file is the last entry in COMPOSE_FILE, so it overrides upstream's values.
+# The opencloud image is built by github.com/SocialismTools/ciab-patches; scripts/promote.sh there rewrites its line.
+services:
+  opencloud:
+    image: ghcr.io/socialismtools/opencloud:9.3.0-fork.d64cc3fb
+    networks: [opencloud-net, caddy]          # Caddy (/srv/iandotgay) reaches it by container name
+    environment:
+      # Sharing, close to Google (CIAB D3, D7): passwords on links optional; viewer, editor, manager roles
+      OC_SHARING_PUBLIC_SHARE_MUST_HAVE_PASSWORD: "false"
+      OC_SHARING_PUBLIC_WRITEABLE_SHARE_MUST_HAVE_PASSWORD: "false"
+      # Viewer, Editor (folders, with versions), File editor (with versions), Space viewer, Space editor, Space manager
+      GRAPH_AVAILABLE_ROLES: "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5,b8c6e1c9-5d2a-4f0e-9c3b-1a2b3c4d5e6f,3d00ce52-1fc2-4dbc-8b95-a73b73395f5a,a8d5fe5e-96e3-418d-825b-534dbdf22b99,58c63c02-1d89-4572-916a-870abc5a1b7d,312c0871-5ef7-4b3a-85b6-0e4074c64049"
+      # No quotas (CIAB D12)
+      OC_SPACES_DEFAULT_QUOTA: "0"
+      # Trash keeps items 30 days (CIAB D12); /etc/cron.d/opencloud-trash-purge runs the purge daily
+      STORAGE_USERS_PURGE_TRASH_BIN_PERSONAL_DELETE_BEFORE: "720h"
+      STORAGE_USERS_PURGE_TRASH_BIN_PROJECT_DELETE_BEFORE: "720h"
+      # Web app (files open in the same tab, as Ian asked)
+      WEB_OPTION_DISABLE_FEEDBACK_LINK: "true"
+      WEB_OPTION_DISABLE_SPONSOR_LINK: "true"
+      # Stock core apps minus rclone-crypt, which adds "End-to-end encrypt this space" to New space.
+      # Pinned list: a core app added by a later release won't appear until it is added here.
+      WEB_UI_CORE_APPS: "files,search,text-editor,pdf-viewer,external,admin-settings,epub-reader,preview,app-store"
+      WEB_OPTION_OPEN_FILES_IN_NEW_TAB: "false"
+      # Editor: no chat (comments instead), phone layout on phones
+      COLLABORATION_WOPI_DISABLE_CHAT: "true"
+      COLLABORATION_WOPI_ENABLE_MOBILE: "true"
+      COLLABORATION_WOPI_DOCS_API_CONFIG_FILE: /etc/opencloud-local/docs_api_config.json   # patch 0010-docs-api-config
+    volumes:
+      - /srv/opencloud-local/apps.yaml:/etc/opencloud/apps.yaml
+      - /srv/opencloud-local/app-registry.yaml:/etc/opencloud/app-registry.yaml
+      - /srv/opencloud-local/branding:/var/lib/opencloud/web/assets/themes/_branding
+      - /srv/opencloud-local/requests/docs-api-config/docs_api_config.json:/etc/opencloud-local/docs_api_config.json:ro   # patch 0010-docs-api-config
+  euro-office:
+    networks: [opencloud-net, caddy]
+    volumes:
+      # Autosave every 5 minutes (CIAB D34); node-config reads this after local.json
+      - /srv/opencloud-local/euro-office/local-production-linux.json:/etc/euro-office/documentserver/local-production-linux.json:ro
+      # Plugins from Euro-Office/plugins (its default bundle: highlightcode, photoeditor, doc2md, html). Masks the image folder, which ships empty.
+      - /srv/opencloud-local/euro-office/plugins:/var/www/euro-office/documentserver/sdkjs-plugins:ro
+networks:
+  caddy:
+    name: iandotgay_default
+    external: true

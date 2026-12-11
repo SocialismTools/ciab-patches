@@ -1,0 +1,2 @@
+# Purge OpenCloud trash older than 30 days (STORAGE_USERS_PURGE_TRASH_BIN_*_DELETE_BEFORE in /srv/opencloud-local/local.yml)
+17 4 * * * root cd /srv/opencloud && docker compose exec -T opencloud opencloud storage-users trash-bin purge-expired >> /var/log/opencloud-trash-purge.log 2>&1

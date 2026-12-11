@@ -1,0 +1,122 @@
+{
+  "common": {
+    "name": "Chapter in a Box",
+    "slogan": "Files, docs and sheets for your chapter",
+    "logo": "themes/_branding/logo.svg"
+  },
+  "clients": {
+    "web": {
+      "defaults": {
+        "favicon": "themes/_branding/mark.svg",
+        "logo": "themes/_branding/logo.svg",
+        "logoMobile": "themes/_branding/mark.svg"
+      },
+      "themes": [
+        {
+          "designTokens": {
+            "roles": {
+              "background": "#ffffff",
+              "error": "#ba1a1a",
+              "errorContainer": "#ffdad6",
+              "inverseOnSurface": "#eff1f2",
+              "inversePrimary": "#fb5c67",
+              "inverseSurface": "#2e3132",
+              "onBackground": "#191c1d",
+              "onError": "#ffffff",
+              "onErrorContainer": "#410002",
+              "onPrimary": "#501f22",
+              "onPrimaryContainer": "#280003",
+              "onPrimaryFixed": "#280003",
+              "onSecondary": "#ffffff",
+              "onSecondaryContainer": "#260709",
+              "onSecondaryFixed": "#260709",
+              "onSurface": "#191c1d",
+              "onSurfaceVariant": "#40484c",
+              "onTertiary": "#ffffff",
+              "onTertiaryContainer": "#171937",
+              "onTertiaryFixed": "#171937",
+              "outline": "#70787c",
+              "outlineVariant": "#bfc8cc",
+              "primary": "#ffbabf",
+              "primaryContainer": "#ffb7bc",
+              "primaryFixed": "#ffb7bc",
+              "scrim": "#000000",
+              "secondary": "#501f22",
+              "secondaryContainer": "#f1cfd1",
+              "secondaryFixed": "#f1cfd1",
+              "shadow": "#000000",
+              "surface": "#ffffff",
+              "surfaceBright": "#f8f9fb",
+              "surfaceContainer": "#f6f8fa",
+              "surfaceContainerHigh": "#f2f4f5",
+              "surfaceContainerHighest": "#eceef0",
+              "surfaceContainerLow": "#fbfcfe",
+              "surfaceContainerLowest": "#ffffff",
+              "surfaceDim": "#d8dadc",
+              "surfaceVariant": "#dbe4e8",
+              "tertiary": "#5a5c7e",
+              "tertiaryContainer": "#e0e0ff",
+              "tertiaryFixed": "#e0e0ff"
+            }
+          },
+          "isDark": false,
+          "label": "Light Theme",
+          "logo": "themes/_branding/logo.svg",
+          "logoMobile": "themes/_branding/mark.svg"
+        },
+        {
+          "designTokens": {
+            "roles": {
+              "background": "#191c1d",
+              "error": "#ffb4ab",
+              "errorContainer": "#93000a",
+              "inverseOnSurface": "#2e3132",
+              "inversePrimary": "#7f0008",
+              "inverseSurface": "#e1e3e4",
+              "onBackground": "#e1e3e4",
+              "onError": "#690005",
+              "onErrorContainer": "#ffb4ab",
+              "onPrimary": "#501f22",
+              "onPrimaryContainer": "#ffb7bc",
+              "onPrimaryFixed": "#280003",
+              "onSecondary": "#41181b",
+              "onSecondaryContainer": "#f1cfd1",
+              "onSecondaryFixed": "#260709",
+              "onSurface": "#e1e3e4",
+              "onSurfaceVariant": "#bfc8cc",
+              "onTertiary": "#2c2e4d",
+              "onTertiaryContainer": "#e0e0ff",
+              "onTertiaryFixed": "#171937",
+              "outline": "#8a9296",
+              "outlineVariant": "#40484c",
+              "primary": "#ffbabf",
+              "primaryContainer": "#600006",
+              "primaryFixed": "#ffb7bc",
+              "scrim": "#000000",
+              "secondary": "#dea9ac",
+              "secondaryContainer": "#612529",
+              "secondaryFixed": "#f1cfd1",
+              "shadow": "#000000",
+              "surface": "#191c1d",
+              "surfaceBright": "#373a3b",
+              "surfaceContainer": "#1d2021",
+              "surfaceContainerHigh": "#272a2c",
+              "surfaceContainerHighest": "#323537",
+              "surfaceContainerLow": "#191c1d",
+              "surfaceContainerLowest": "#0c0f10",
+              "surfaceDim": "#111415",
+              "surfaceVariant": "#40484c",
+              "tertiary": "#c3c3eb",
+              "tertiaryContainer": "#424465",
+              "tertiaryFixed": "#e0e0ff"
+            }
+          },
+          "isDark": true,
+          "label": "Dark Theme",
+          "logo": "themes/_branding/logo-dark.svg",
+          "logoMobile": "themes/_branding/mark.svg"
+        }
+      ]
+    }
+  }
+}
