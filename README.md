@@ -50,6 +50,8 @@ A settings change goes through a pull request like any other. It reaches product
 applies it on the server: `git -C /srv/ciab-patches pull`, then `scripts/addons.py` there for the
 newest add-ons, then `docker compose up -d --force-recreate opencloud euro-office` in `/srv/opencloud`.
 Never edit the server's clone by hand; `scripts/promote.sh` refuses to run while it has local changes.
+If main names an image production isn't running yet, promote it first: pulling would switch the image
+without a backup or a check.
 
 ## Promoting to production
 

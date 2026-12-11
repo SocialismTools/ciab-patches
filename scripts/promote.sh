@@ -26,10 +26,13 @@ compose() { docker compose "$@" 2> >(grep -v 'variable is not set' >&2); }
 
 docker pull -q "$image"                      # before any downtime
 command -v getfattr >/dev/null || { echo "install the attr package on the server first" >&2; exit 1; }
-git -C "$repo" diff --quiet || { echo "$repo has local changes; nothing was changed" >&2; exit 1; }
+# Everything that can fail without touching the service is checked here, before any downtime.
+[ -z "$(git -C "$repo" status --porcelain)" ] || { echo "$repo has local changes; nothing was changed" >&2; exit 1; }
 old=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" fetch -q origin main
-git -C "$repo" show origin/main:opencloud-local/local.yml | grep -Fq "image: $image" ||
+git -C "$repo" merge-base --is-ancestor HEAD origin/main ||
+  { echo "$repo has commits that main lacks; nothing was changed" >&2; exit 1; }
+git -C "$repo" show origin/main:opencloud-local/local.yml | grep -Fxq "    image: $image" ||
   { echo "main does not name $image in opencloud-local/local.yml yet; merge that first" >&2; exit 1; }
 mkdir -p "$backup"
 
