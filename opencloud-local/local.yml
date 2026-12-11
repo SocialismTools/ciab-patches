@@ -3,7 +3,7 @@
 # The opencloud image is built by this repository; change its line in a pull request, then run scripts/promote.sh.
 services:
   opencloud:
-    image: ghcr.io/socialismtools/opencloud:9.3.0-fork.d64cc3fb
+    image: ghcr.io/socialismtools/opencloud:9.3.0-fork.60d14fa2
     networks: [opencloud-net, caddy]          # Caddy (/srv/iandotgay) reaches it by container name
     environment:
       # Sharing, close to Google (CIAB D3, D7): passwords on links optional; viewer, editor, manager roles
@@ -27,6 +27,9 @@ services:
       COLLABORATION_WOPI_DISABLE_CHAT: "true"
       COLLABORATION_WOPI_ENABLE_MOBILE: "true"
       COLLABORATION_WOPI_DOCS_API_CONFIG_FILE: /etc/opencloud-local/docs_api_config.json   # patch 0010-docs-api-config
+      # Editor header: no second X or Open file location button under OpenCloud's bar
+      COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE: "true"    # patch 0020-disable-editor-close
+      COLLABORATION_WOPI_DISABLE_EDITOR_FOLDER: "true"   # patch 0030-disable-editor-folder
     volumes:
       - /srv/opencloud-local/apps.yaml:/etc/opencloud/apps.yaml
       - /srv/opencloud-local/app-registry.yaml:/etc/opencloud/app-registry.yaml
