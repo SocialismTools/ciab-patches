@@ -14,6 +14,8 @@ upstream accepts are deleted here as soon as a release contains them.
 | Patch | What | Status | Upstream |
 | --- | --- | --- | --- |
 | [opencloud/0010-docs-api-config.patch](patches/opencloud/0010-docs-api-config.patch) | feat(collaboration): send editor settings to EuroOffice as docs_api_config | not sent | none yet |
+| [opencloud/0020-disable-editor-close.patch](patches/opencloud/0020-disable-editor-close.patch) | feat(collaboration): option to hide the editor's own close button | not sent | https://github.com/opencloud-eu/web/issues/4802 |
+| [opencloud/0030-disable-editor-folder.patch](patches/opencloud/0030-disable-editor-folder.patch) | feat(collaboration): option to hide the editor's "Open file location" button | not sent | none yet |
 <!-- patches:end -->
 
 Status is one of `not sent`, `sent`, `merged` (deleted at the next release) or `permanent`

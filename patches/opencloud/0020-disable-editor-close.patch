@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SocialismTools <13547360+SocialismTools@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 20:33:29 +0000
+Subject: [PATCH] feat(collaboration): option to hide the editor's own close
+ button
+
+OpenCloud's web UI shows the office editor under its own bar, which
+already has a close button. EuroOffice and OnlyOffice add a second one
+when the file info has CloseUrl, and their WOPI page sets it after
+docs_api_config, so editor settings can't hide it.
+
+Add COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE, which leaves CloseUrl out
+of CheckFileInfo. The name follows the proposal in
+opencloud-eu/web#4802.
+
+Patch-Status: not sent
+Upstream: https://github.com/opencloud-eu/web/issues/4802
+Reason: the editor repeats the close button that OpenCloud shows right above it
+Remove-When: upstream ships COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE or an equivalent
+Test: go test ./services/collaboration/pkg/connector/...
+Assisted-by: ClaudeCode:claude-opus-5-5
+---
+ services/collaboration/README.md              |  3 +++
+ services/collaboration/pkg/config/wopi.go     |  2 ++
+ .../pkg/connector/fileconnector.go            |  5 +++++
+ .../pkg/connector/fileconnector_test.go       | 21 +++++++++++++++++++
+ 4 files changed, 31 insertions(+)
+
+diff --git a/services/collaboration/README.md b/services/collaboration/README.md
+index 8babd3f4e..dffd564a9 100644
+--- a/services/collaboration/README.md
++++ b/services/collaboration/README.md
+@@ -67,6 +67,9 @@ There are a few variables that you need to set:
+   }
+   ```
+ 
++* `COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE`:\
++  Leaves `CloseUrl` out of the file info, so the office web frontend shows no close button of its own. The web UI already has one above the editor.
++
+ The application can be customized further by changing the `COLLABORATION_APP_*` options to better describe the application.
+ 
+ ## Client Address
+diff --git a/services/collaboration/pkg/config/wopi.go b/services/collaboration/pkg/config/wopi.go
+index 328e39389..f8bdbb950 100644
+--- a/services/collaboration/pkg/config/wopi.go
++++ b/services/collaboration/pkg/config/wopi.go
+@@ -13,5 +13,7 @@ type Wopi struct {
+ 
+ 	DisabledExtensions []string `yaml:"disabled_extensions" env:"COLLABORATION_WOPI_DISABLED_EXTENSIONS" desc:"A comma separated list of file extensions the office web frontend must not offer, for example 'docx,xlsx'. Extensions are matched case-insensitively, with or without the leading dot." introductionVersion:"8.1.0"`
+ 
++	DisableEditorClose bool `yaml:"disable_editor_close" env:"COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE" desc:"Leave CloseUrl out of the file info, so the office web frontend shows no close button of its own. The web UI has a close button above the editor." introductionVersion:"%%NEXT%%"`
++
+ 	DocsAPIConfigFile string `yaml:"docs_api_config_file" env:"COLLABORATION_WOPI_DOCS_API_CONFIG_FILE" desc:"Path to a JSON file with settings for the EuroOffice and OnlyOffice editors, such as a compact header or hidden rulers. The file has an 'all' object for every editor and optional objects named after the editors in the WOPI discovery, such as 'Word', 'Excel', 'PowerPoint' and 'Pdf', which are merged over 'all'. The result is sent to the editor as 'docs_api_config' when a document opens. The file is read at startup; if it can't be read or isn't valid JSON, the service doesn't start. Leave empty to send no settings. Only applies to EuroOffice and OnlyOffice." introductionVersion:"%%NEXT%%"`
+ }
+diff --git a/services/collaboration/pkg/connector/fileconnector.go b/services/collaboration/pkg/connector/fileconnector.go
+index 1dab9f84b..3c91f4782 100644
+--- a/services/collaboration/pkg/connector/fileconnector.go
++++ b/services/collaboration/pkg/connector/fileconnector.go
+@@ -1336,6 +1336,11 @@ func (f *FileConnector) CheckFileInfo(ctx context.Context) (*ConnectorResponse,
+ 		fileinfo.KeyUserCanNotWriteRelative: false,
+ 	}
+ 
++	// the web UI has its own close button above the editor
++	if f.cfg.Wopi.DisableEditorClose {
++		delete(infoMap, fileinfo.KeyCloseURL)
++	}
++
+ 	// EuroOffice needs the size on an empty pdf to open the form editor, but
+ 	// breaks on a zero size for ods, odt and odp
+ 	size := int64(statRes.GetInfo().GetSize()) //nolint:gosec // a byte count never reaches the int64 ceiling
+diff --git a/services/collaboration/pkg/connector/fileconnector_test.go b/services/collaboration/pkg/connector/fileconnector_test.go
+index 58a92de27..69df7cd91 100644
+--- a/services/collaboration/pkg/connector/fileconnector_test.go
++++ b/services/collaboration/pkg/connector/fileconnector_test.go
+@@ -2331,6 +2331,27 @@ var _ = Describe("FileConnector", func() {
+ 				cfg.App.Product = "OnlyOffice"
+ 			})
+ 
++			It("links the close and folder buttons to the parent folder", func() {
++				statFile(ctx, "/path/to/test.docx", 998877, &typesv1beta1.Timestamp{Seconds: uint64(16273849)})
++
++				response, err := fc.CheckFileInfo(ctx)
++				Expect(err).ToNot(HaveOccurred())
++				body := response.Body.(*fileinfo.OnlyOffice)
++				Expect(body.CloseURL).To(Equal("https://cloud.opencloud.test/f/storageid$spaceid%21parentopaqueid"))
++				Expect(body.BreadcrumbFolderURL).To(Equal(body.CloseURL))
++			})
++
++			It("leaves out the close link when the editor's close button is disabled", func() {
++				cfg.Wopi.DisableEditorClose = true
++				statFile(ctx, "/path/to/test.docx", 998877, &typesv1beta1.Timestamp{Seconds: uint64(16273849)})
++
++				response, err := fc.CheckFileInfo(ctx)
++				Expect(err).ToNot(HaveOccurred())
++				body := response.Body.(*fileinfo.OnlyOffice)
++				Expect(body.CloseURL).To(BeEmpty())
++				Expect(body.BreadcrumbFolderURL).ToNot(BeEmpty())
++			})
++
+ 			It("keeps the zero size of an empty pdf for EuroOffice", func() {
+ 				statFile(ctx, "/path/to/form.pdf", 0, &typesv1beta1.Timestamp{Seconds: uint64(16273849)})
+ 

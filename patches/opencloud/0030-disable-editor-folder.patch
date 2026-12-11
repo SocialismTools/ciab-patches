@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SocialismTools <13547360+SocialismTools@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 20:33:31 +0000
+Subject: [PATCH] feat(collaboration): option to hide the editor's "Open file
+ location" button
+
+EuroOffice and OnlyOffice show an "Open file location" button when the
+file info has BreadcrumbFolderUrl. In OpenCloud's web UI the close
+button above the editor already returns to the file's folder, so the
+editor's button repeats it.
+
+Add COLLABORATION_WOPI_DISABLE_EDITOR_FOLDER, which leaves
+BreadcrumbFolderUrl out of CheckFileInfo. The folder name stays, so the
+editor can still show it.
+
+Patch-Status: not sent
+Upstream: none yet
+Reason: the editor repeats the way back to the folder that OpenCloud's close button gives
+Remove-When: upstream ships a setting that hides the editor's folder button
+Test: go test ./services/collaboration/pkg/connector/...
+Assisted-by: ClaudeCode:claude-opus-5-5
+---
+ services/collaboration/README.md                     |  3 +++
+ services/collaboration/pkg/config/wopi.go            |  3 ++-
+ .../collaboration/pkg/connector/fileconnector.go     |  4 ++++
+ .../pkg/connector/fileconnector_test.go              | 12 ++++++++++++
+ 4 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/services/collaboration/README.md b/services/collaboration/README.md
+index dffd564a9..fad5fdded 100644
+--- a/services/collaboration/README.md
++++ b/services/collaboration/README.md
+@@ -70,6 +70,9 @@ There are a few variables that you need to set:
+ * `COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE`:\
+   Leaves `CloseUrl` out of the file info, so the office web frontend shows no close button of its own. The web UI already has one above the editor.
+ 
++* `COLLABORATION_WOPI_DISABLE_EDITOR_FOLDER`:\
++  Leaves `BreadcrumbFolderUrl` out of the file info, so the office web frontend shows no `Open file location` button. The web UI's close button above the editor already returns to the file's folder.
++
+ The application can be customized further by changing the `COLLABORATION_APP_*` options to better describe the application.
+ 
+ ## Client Address
+diff --git a/services/collaboration/pkg/config/wopi.go b/services/collaboration/pkg/config/wopi.go
+index f8bdbb950..45e225d8c 100644
+--- a/services/collaboration/pkg/config/wopi.go
++++ b/services/collaboration/pkg/config/wopi.go
+@@ -13,7 +13,8 @@ type Wopi struct {
+ 
+ 	DisabledExtensions []string `yaml:"disabled_extensions" env:"COLLABORATION_WOPI_DISABLED_EXTENSIONS" desc:"A comma separated list of file extensions the office web frontend must not offer, for example 'docx,xlsx'. Extensions are matched case-insensitively, with or without the leading dot." introductionVersion:"8.1.0"`
+ 
+-	DisableEditorClose bool `yaml:"disable_editor_close" env:"COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE" desc:"Leave CloseUrl out of the file info, so the office web frontend shows no close button of its own. The web UI has a close button above the editor." introductionVersion:"%%NEXT%%"`
++	DisableEditorClose  bool `yaml:"disable_editor_close" env:"COLLABORATION_WOPI_DISABLE_EDITOR_CLOSE" desc:"Leave CloseUrl out of the file info, so the office web frontend shows no close button of its own. The web UI has a close button above the editor." introductionVersion:"%%NEXT%%"`
++	DisableEditorFolder bool `yaml:"disable_editor_folder" env:"COLLABORATION_WOPI_DISABLE_EDITOR_FOLDER" desc:"Leave BreadcrumbFolderUrl out of the file info, so the office web frontend shows no 'Open file location' button. The web UI's close button above the editor already returns to the file's folder." introductionVersion:"%%NEXT%%"`
+ 
+ 	DocsAPIConfigFile string `yaml:"docs_api_config_file" env:"COLLABORATION_WOPI_DOCS_API_CONFIG_FILE" desc:"Path to a JSON file with settings for the EuroOffice and OnlyOffice editors, such as a compact header or hidden rulers. The file has an 'all' object for every editor and optional objects named after the editors in the WOPI discovery, such as 'Word', 'Excel', 'PowerPoint' and 'Pdf', which are merged over 'all'. The result is sent to the editor as 'docs_api_config' when a document opens. The file is read at startup; if it can't be read or isn't valid JSON, the service doesn't start. Leave empty to send no settings. Only applies to EuroOffice and OnlyOffice." introductionVersion:"%%NEXT%%"`
+ }
+diff --git a/services/collaboration/pkg/connector/fileconnector.go b/services/collaboration/pkg/connector/fileconnector.go
+index 3c91f4782..6b0031bf2 100644
+--- a/services/collaboration/pkg/connector/fileconnector.go
++++ b/services/collaboration/pkg/connector/fileconnector.go
+@@ -1340,6 +1340,10 @@ func (f *FileConnector) CheckFileInfo(ctx context.Context) (*ConnectorResponse,
+ 	if f.cfg.Wopi.DisableEditorClose {
+ 		delete(infoMap, fileinfo.KeyCloseURL)
+ 	}
++	// and that close button already returns to the file's folder
++	if f.cfg.Wopi.DisableEditorFolder {
++		delete(infoMap, fileinfo.KeyBreadcrumbFolderURL)
++	}
+ 
+ 	// EuroOffice needs the size on an empty pdf to open the form editor, but
+ 	// breaks on a zero size for ods, odt and odp
+diff --git a/services/collaboration/pkg/connector/fileconnector_test.go b/services/collaboration/pkg/connector/fileconnector_test.go
+index 69df7cd91..74b802a2a 100644
+--- a/services/collaboration/pkg/connector/fileconnector_test.go
++++ b/services/collaboration/pkg/connector/fileconnector_test.go
+@@ -2352,6 +2352,18 @@ var _ = Describe("FileConnector", func() {
+ 				Expect(body.BreadcrumbFolderURL).ToNot(BeEmpty())
+ 			})
+ 
++			It("leaves out the folder link when the editor's folder button is disabled", func() {
++				cfg.Wopi.DisableEditorFolder = true
++				statFile(ctx, "/path/to/test.docx", 998877, &typesv1beta1.Timestamp{Seconds: uint64(16273849)})
++
++				response, err := fc.CheckFileInfo(ctx)
++				Expect(err).ToNot(HaveOccurred())
++				body := response.Body.(*fileinfo.OnlyOffice)
++				Expect(body.BreadcrumbFolderURL).To(BeEmpty())
++				Expect(body.BreadcrumbFolderName).ToNot(BeEmpty())
++				Expect(body.CloseURL).ToNot(BeEmpty())
++			})
++
+ 			It("keeps the zero size of an empty pdf for EuroOffice", func() {
+ 				statFile(ctx, "/path/to/form.pdf", 0, &typesv1beta1.Timestamp{Seconds: uint64(16273849)})
+ 
