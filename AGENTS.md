@@ -11,5 +11,6 @@ Rules for AI agents working in this repository. README.md describes how it works
   `git range-diff` between the old and new patch.
 - Never edit `work/`; it is rebuilt by `scripts/apply.sh`.
 - After changing anything under `patches/`, run `scripts/status.sh`.
-- Production runs from a clone of this repository, but a merged change reaches it only when a person
-  applies it there. Applying anything to production needs a person's go-ahead.
+- Production runs from a clone of this repository and takes `main` every night (`scripts/nightly.sh`),
+  so merging a change to `opencloud-local/` or `scripts/nightly.sh` changes production. It needs a
+  person's go-ahead, like anything else applied to production.
