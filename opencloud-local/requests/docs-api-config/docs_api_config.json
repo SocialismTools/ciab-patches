@@ -1,4 +1,20 @@
 {
+  "all": {
+    "editorConfig": {
+      "customization": {
+        "compactHeader": true,
+        "toolbarHideFileName": true,
+        "layout": {
+          "header": {
+            "user": false
+          }
+        },
+        "logo": {
+          "visible": false
+        }
+      }
+    }
+  },
   "Word": {
     "editorConfig": {
       "customization": {

@@ -12,6 +12,6 @@ Nothing here changes code; it all survives `git pull` in /srv/opencloud and new 
 - euro-office/local-production-linux.json: Euro-Office autosave every 5 minutes
 - euro-office/plugins/: Euro-Office/plugins' default bundle plus bergamot. Not in git: `scripts/addons.py` downloads the latest
 - env.example: /srv/opencloud/.env without its secrets
-- requests/docs-api-config/docs_api_config.json: editor settings that patch 0010-docs-api-config sends to Euro-Office
+- requests/docs-api-config/docs_api_config.json: editor settings that patch 0010-docs-api-config sends to Euro-Office: a compact header with no file name, user icon or logo, and no rulers in documents
 - opencloud-trash-purge.cron: copied to /etc/cron.d/opencloud-trash-purge
 - opencloud-nightly.cron: copied to /etc/cron.d/opencloud-nightly; runs scripts/nightly.sh
