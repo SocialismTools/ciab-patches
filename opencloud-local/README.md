@@ -1,6 +1,7 @@
 # opencloud-local
 
 Settings layered on the stock OpenCloud demo in /srv/opencloud (upstream opencloud-compose, untouched).
+On the server, /srv/opencloud-local links to this folder in the clone at /srv/ciab-patches.
 Nothing here changes code; it all survives `git pull` in /srv/opencloud and new images.
 
 - local.yml: Compose override, last in COMPOSE_FILE (/srv/opencloud/.env)

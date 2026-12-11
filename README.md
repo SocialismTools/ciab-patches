@@ -35,7 +35,8 @@ Production only pulls published images. Moving production to a new image is a ma
 
 ## Production's settings
 
-`opencloud-local/` is production's settings folder, mounted on the server as `/srv/opencloud-local`:
+`opencloud-local/` is production's settings folder. The server runs from a clone of this repository in
+`/srv/ciab-patches`, and `/srv/opencloud-local` links to its `opencloud-local/`. The folder holds
 the Compose override, app and file-type menus, branding, editor settings and Euro-Office autosave.
 Its README lists each file. Upstream's `opencloud-compose` stays untouched in `/srv/opencloud`, and
 `opencloud-local/env.example` is that folder's `.env` without its secrets.
@@ -45,11 +46,16 @@ The web apps and editor plugins are other projects' releases, so they aren't in 
 
 The dev server builds its test copy from this folder, so a settings change is tried there first.
 
-Until production deploys from this repository, the folder on the server is the live one, and a change
-made there is copied back here.
+A settings change goes through a pull request like any other. It reaches production when a person
+applies it on the server: `git -C /srv/ciab-patches pull`, then `scripts/addons.py` there for the
+newest add-ons, then `docker compose up -d --force-recreate opencloud euro-office` in `/srv/opencloud`.
+Never edit the server's clone by hand; `scripts/promote.sh` refuses to run while it has local changes.
+If main names an image production isn't running yet, promote it first: pulling would switch the image
+without a backup or a check.
 
 ## Promoting to production
 
+First merge a pull request that names the new image in `opencloud-local/local.yml`.
 A person gives the go-ahead for each promotion. Then:
 
 ```
@@ -57,8 +63,8 @@ CIAB_PROD_SSH=root@<server> scripts/promote.sh ghcr.io/socialismtools/opencloud:
 ```
 
 It pulls the image, stops OpenCloud, copies its data and config volumes to `/srv/backups` on the server,
-switches the image, and checks that the service and the editor come back. If the check fails it puts the
-old image and the copied data back. `--rehearse-rollback` fails the check on purpose.
+moves the server's clone to `main`, and checks that the service and the editor come back. If the check
+fails it puts the old commit and the copied data back. `--rehearse-rollback` fails the check on purpose.
 
 OpenCloud keeps file metadata in extended attributes, so its data is only ever copied with `cp -a`.
 A plain `tar` drops them and the result is unreadable.

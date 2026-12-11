@@ -1,6 +1,6 @@
 # Local settings for the OpenCloud service. Upstream's repo in /srv/opencloud stays untouched;
 # this file is the last entry in COMPOSE_FILE, so it overrides upstream's values.
-# The opencloud image is built by github.com/SocialismTools/ciab-patches; scripts/promote.sh there rewrites its line.
+# The opencloud image is built by this repository; change its line in a pull request, then run scripts/promote.sh.
 services:
   opencloud:
     image: ghcr.io/socialismtools/opencloud:9.3.0-fork.d64cc3fb
