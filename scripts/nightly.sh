@@ -49,7 +49,7 @@ running=$(docker inspect -f '{{.Config.Image}}' opencloud-opencloud-1 opencloud-
 git -C "$repo" fetch -q origin main
 git -C "$repo" merge -q --ff-only origin/main || fail "the clone could not move to main"
 want=$(images)
-[ "$want" = "$running" ] || { undo; fail "main names a new image ($want); promote it with scripts/promote.sh"; }
+[ "$want" = "$running" ] || { undo; fail "main names a new image ($want), which a person applies (scripts/promote.sh for OpenCloud)"; }
 
 # Download into a folder of our own: replacing the live plugins folder would leave the running
 # Euro-Office with an empty one until its next restart.
