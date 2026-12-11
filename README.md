@@ -33,6 +33,21 @@ Status is one of `not sent`, `sent`, `merged` (deleted at the next release) or `
 
 Production only pulls published images. Moving production to a new image is a manual step.
 
+## Production's settings
+
+`opencloud-local/` is production's settings folder, mounted on the server as `/srv/opencloud-local`:
+the Compose override, app and file-type menus, branding, editor settings and Euro-Office autosave.
+Its README lists each file. Upstream's `opencloud-compose` stays untouched in `/srv/opencloud`, and
+`opencloud-local/env.example` is that folder's `.env` without its secrets.
+
+The web apps and editor plugins are other projects' releases, so they aren't in git.
+`scripts/addons.py` puts the latest ones in place.
+
+The dev server builds its test copy from this folder, so a settings change is tried there first.
+
+Until production deploys from this repository, the folder on the server is the live one, and a change
+made there is copied back here.
+
 ## Promoting to production
 
 A person gives the go-ahead for each promotion. Then:

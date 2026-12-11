@@ -2,7 +2,9 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore: ['opencloud-local/**', 'scripts/addons.py']
   pull_request:
+    paths-ignore: ['opencloud-local/**', 'scripts/addons.py']
   workflow_dispatch:
 permissions:
   contents: read
