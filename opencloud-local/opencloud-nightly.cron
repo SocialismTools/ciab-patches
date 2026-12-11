@@ -1,0 +1,2 @@
+# Update settings and add-ons from ciab-patches main every night (scripts/nightly.sh), 3:30 AM Central in winter
+30 9 * * * root /srv/ciab-patches/scripts/nightly.sh >> /var/log/opencloud-nightly.log 2>&1

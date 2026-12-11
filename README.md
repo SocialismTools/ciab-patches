@@ -46,12 +46,16 @@ The web apps and editor plugins are other projects' releases, so they aren't in 
 
 The dev server builds its test copy from this folder, so a settings change is tried there first.
 
-A settings change goes through a pull request like any other. It reaches production when a person
-applies it on the server: `git -C /srv/ciab-patches pull`, then `scripts/addons.py` there for the
-newest add-ons, then `docker compose up -d --force-recreate opencloud euro-office` in `/srv/opencloud`.
-Never edit the server's clone by hand; `scripts/promote.sh` refuses to run while it has local changes.
-If main names an image production isn't running yet, promote it first: pulling would switch the image
-without a backup or a check.
+A settings change goes through a pull request like any other, and a person gives the go-ahead before
+it is merged: every night at 3:30 AM Central (09:30 UTC), `scripts/nightly.sh` on the server moves
+its clone to `main` and downloads the newest add-ons. It restarts OpenCloud and Euro-Office only when
+`opencloud-local/` or an add-on changed, and if the service or the editor doesn't come back, it puts the
+old commit and add-ons back and won't try that combination again. It never takes a new OpenCloud or
+Euro-Office image: when `main` names one, it stops and waits for `scripts/promote.sh`. Each run is logged
+in `/var/log/opencloud-nightly.log`; the last failure stays in `/var/log/opencloud-nightly.failed` until
+a run succeeds, and add-ons replaced by a run are kept in `/srv/backups/opencloud-local-<time>` for 30 days.
+
+Never edit the server's clone by hand; both scripts refuse to run while it has local changes.
 
 ## Promoting to production
 

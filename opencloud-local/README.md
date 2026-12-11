@@ -14,3 +14,4 @@ Nothing here changes code; it all survives `git pull` in /srv/opencloud and new 
 - env.example: /srv/opencloud/.env without its secrets
 - requests/docs-api-config/docs_api_config.json: editor settings that patch 0010-docs-api-config sends to Euro-Office
 - opencloud-trash-purge.cron: copied to /etc/cron.d/opencloud-trash-purge
+- opencloud-nightly.cron: copied to /etc/cron.d/opencloud-nightly; runs scripts/nightly.sh
