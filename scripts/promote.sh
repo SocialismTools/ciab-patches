@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Promote an image to production: back up, switch, check, roll back if the check fails.
+# Promote an image to production: back up, move the server's clone of this repository to main,
+# check, roll back if the check fails. main's opencloud-local/local.yml must already name the image.
 # Needs a person's go-ahead every time (see AGENTS.md).
 #
 #   CIAB_PROD_SSH=root@host scripts/promote.sh ghcr.io/socialismtools/opencloud:<tag>
@@ -16,7 +17,7 @@ ssh "$CIAB_PROD_SSH" bash -s -- "$image" "$url" "$rehearse" <<'REMOTE'
 set -euo pipefail
 image=$1 url=$2 rehearse=${3:-}
 stamp=$(date -u +%Y%m%d-%H%M%S)
-yml=/srv/opencloud-local/local.yml
+repo=/srv/ciab-patches
 vols=/var/lib/docker/volumes
 backup=/srv/backups/opencloud-$stamp
 attrs() { getfattr -R -d -m - "$1" 2>/dev/null | grep -c "^user\." || true; }
@@ -25,8 +26,12 @@ compose() { docker compose "$@" 2> >(grep -v 'variable is not set' >&2); }
 
 docker pull -q "$image"                      # before any downtime
 command -v getfattr >/dev/null || { echo "install the attr package on the server first" >&2; exit 1; }
+git -C "$repo" diff --quiet || { echo "$repo has local changes; nothing was changed" >&2; exit 1; }
+old=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" fetch -q origin main
+git -C "$repo" show origin/main:opencloud-local/local.yml | grep -Fq "image: $image" ||
+  { echo "main does not name $image in opencloud-local/local.yml yet; merge that first" >&2; exit 1; }
 mkdir -p "$backup"
-cp -p "$yml" "$yml.bak-$stamp"
 
 # Only the opencloud container mounts these two volumes, so stopping it gives a consistent copy.
 compose stop opencloud
@@ -46,14 +51,12 @@ rollback() {
     mv "$vols/$v/_data" "$vols/$v/_data.failed-$stamp"   # kept for inspection, never deleted
     cp -a "$backup/$v" "$vols/$v/_data"
   done
-  cp -p "$yml.bak-$stamp" "$yml"
+  git -C "$repo" reset -q --hard "$old"
   compose up -d opencloud
   exit 1
 }
 
-# ponytail: rewrites the first service-level `image:` line, which is opencloud's.
-# The check below catches it if local.yml is ever reordered.
-sed -i -E "0,/^    image: .*/s||    image: $image|" "$yml"
+git -C "$repo" merge -q --ff-only origin/main || rollback "the clone could not move to main"
 compose config --images | grep -Fxq "$image" || rollback "local.yml does not name $image"
 compose up -d opencloud || rollback "container did not start"
 

@@ -11,4 +11,5 @@ Rules for AI agents working in this repository. README.md describes how it works
   `git range-diff` between the old and new patch.
 - Never edit `work/`; it is rebuilt by `scripts/apply.sh`.
 - After changing anything under `patches/`, run `scripts/status.sh`.
-- Changing which image production runs is not done from this repository and needs a person's go-ahead.
+- Production runs from a clone of this repository, but a merged change reaches it only when a person
+  applies it there. Applying anything to production needs a person's go-ahead.
